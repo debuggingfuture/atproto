@@ -63,6 +63,24 @@ for (let i = CHAR_UPPER_A; i <= CHAR_UPPER_F; i++)
 for (let i = CHAR_LOWER_A; i <= CHAR_LOWER_F; i++)
   HEX_LOOKUP[i] = i - CHAR_LOWER_A + 10
 
+const WHITESPACE_LOOKUP = new Uint8Array(256)
+WHITESPACE_LOOKUP[CHAR_SPACE] = 1
+WHITESPACE_LOOKUP[CHAR_TAB] = 1
+WHITESPACE_LOOKUP[CHAR_NEWLINE] = 1
+WHITESPACE_LOOKUP[CHAR_CARRIAGE_RETURN] = 1
+
+// Sparse lookup for simple JSON string escape sequences. The `\u` case is
+// handled separately because it needs to consume more bytes.
+const ESCAPE_LOOKUP: (string | undefined)[] = new Array(256)
+ESCAPE_LOOKUP[CHAR_DOUBLE_QUOTE] = '"'
+ESCAPE_LOOKUP[CHAR_BACKSLASH] = '\\'
+ESCAPE_LOOKUP[CHAR_SLASH] = '/'
+ESCAPE_LOOKUP[CHAR_LOWER_B] = '\b'
+ESCAPE_LOOKUP[CHAR_LOWER_F] = '\f'
+ESCAPE_LOOKUP[CHAR_LOWER_N] = '\n'
+ESCAPE_LOOKUP[CHAR_LOWER_R] = '\r'
+ESCAPE_LOOKUP[CHAR_LOWER_T] = '\t'
+
 // Thresholds for optimization heuristics
 export const BASE64_NATIVE_THRESHOLD = 256 // Use native decoding for base64 strings > this length
 
@@ -334,9 +352,11 @@ export class JsonBytesDecoder {
 
     // Fast path: scan for quote, checking for escapes and control chars inline
     // Optimized for the common case of strings without escapes
+    const data = this.data
+    const dataLen = data.length
     let i = this.pos
-    while (i < this.data.length) {
-      const ch = this.data[i]
+    while (i < dataLen) {
+      const ch = data[i]
 
       if (ch === CHAR_DOUBLE_QUOTE) {
         // Found end quote - fast path success
@@ -352,7 +372,7 @@ export class JsonBytesDecoder {
     }
 
     // Slow path: handle escapes or control characters
-    if (i >= this.data.length) {
+    if (i >= dataLen) {
       throw new TypeError('Unterminated string')
     }
 
@@ -361,8 +381,8 @@ export class JsonBytesDecoder {
     let segmentStart = start
 
     this.pos = i
-    while (this.pos < this.data.length) {
-      const ch = this.data[this.pos]
+    while (this.pos < dataLen) {
+      const ch = data[this.pos]
 
       if (ch === CHAR_DOUBLE_QUOTE) {
         // Found end of string
@@ -394,28 +414,10 @@ export class JsonBytesDecoder {
   private parseEscapeSequence(): string {
     const ch = this.data[this.pos++]
 
-    switch (ch) {
-      case CHAR_DOUBLE_QUOTE:
-        return '"'
-      case CHAR_BACKSLASH:
-        return '\\'
-      case CHAR_SLASH:
-        return '/'
-      case CHAR_LOWER_B:
-        return '\b'
-      case CHAR_LOWER_F:
-        return '\f'
-      case CHAR_LOWER_N:
-        return '\n'
-      case CHAR_LOWER_R:
-        return '\r'
-      case CHAR_LOWER_T:
-        return '\t'
-      case CHAR_LOWER_U:
-        return this.parseUnicodeEscape()
-      default:
-        throw new TypeError(`Invalid escape sequence at position ${this.pos}`)
-    }
+    const mapped = ESCAPE_LOOKUP[ch]
+    if (mapped !== undefined) return mapped
+    if (ch === CHAR_LOWER_U) return this.parseUnicodeEscape()
+    throw new TypeError(`Invalid escape sequence at position ${this.pos}`)
   }
 
   private parseUnicodeEscape(): string {
@@ -652,21 +654,12 @@ export class JsonBytesDecoder {
   }
 
   private skipWhitespace(): void {
-    // Optimized: check most common case (space) first, and use <= for compact check
-    while (this.pos < this.data.length) {
-      const ch = this.data[this.pos]
-      // Optimize for the most common case: space (0x20)
-      if (ch === CHAR_SPACE) {
-        this.pos++
-      } else if (
-        ch === CHAR_TAB ||
-        ch === CHAR_NEWLINE ||
-        ch === CHAR_CARRIAGE_RETURN
-      ) {
-        this.pos++
-      } else {
-        break
-      }
+    const data = this.data
+    const dataLen = data.length
+    let pos = this.pos
+    while (pos < dataLen && WHITESPACE_LOOKUP[data[pos]] === 1) {
+      pos++
     }
+    this.pos = pos
   }
 }

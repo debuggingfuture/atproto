@@ -83,11 +83,14 @@ export function isValidNsid<I extends string>(
   return validateNsidRegex(input).success
 }
 
+const ALLOWED_CHARS_REGEX = /^[a-zA-Z0-9.-]*$/
+
 // Human readable constraints on NSID:
 // - a valid domain in reversed notation
 // - followed by an additional period-separated name, which is camel-case letters
 export function validateNsid(input: string): Result<string[]> {
-  if (input.length > 253 + 1 + 63) {
+  const inputLen = input.length
+  if (inputLen > 253 + 1 + 63) {
     return failure('NSID is too long (317 chars max)')
   }
   if (hasDisallowedCharacters(input)) {
@@ -96,14 +99,17 @@ export function validateNsid(input: string): Result<string[]> {
     )
   }
   const segments = input.split('.')
-  if (segments.length < 3) {
+  const segCount = segments.length
+  if (segCount < 3) {
     return failure('NSID needs at least three parts')
   }
-  for (const l of segments) {
-    if (l.length < 1) {
+  for (let i = 0; i < segCount; i++) {
+    const l = segments[i]
+    const lLen = l.length
+    if (lLen < 1) {
       return failure('NSID parts can not be empty')
     }
-    if (l.length > 63) {
+    if (lLen > 63) {
       return failure('NSID part too long (max 63 chars)')
     }
     if (startsWithHyphen(l) || endsWithHyphen(l)) {
@@ -113,7 +119,7 @@ export function validateNsid(input: string): Result<string[]> {
   if (startsWithNumber(segments[0])) {
     return failure('NSID first part may not start with a digit')
   }
-  if (!isValidIdentifier(segments[segments.length - 1])) {
+  if (!isValidIdentifier(segments[segCount - 1])) {
     return failure(
       'NSID name part must be only letters and digits (and no leading digit)',
     )
@@ -122,7 +128,7 @@ export function validateNsid(input: string): Result<string[]> {
 }
 
 function hasDisallowedCharacters(v: string) {
-  return !/^[a-zA-Z0-9.-]*$/.test(v)
+  return !ALLOWED_CHARS_REGEX.test(v)
 }
 
 function startsWithNumber(v: string) {
